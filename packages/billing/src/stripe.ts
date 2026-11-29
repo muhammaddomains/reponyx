@@ -122,9 +122,10 @@ export function createStripeProvider(options?: {
       return { url: session.url };
     },
 
-    verifyWebhook(rawBody: string, signature: string | undefined): unknown {
+    verifyWebhook(rawBody: string, headers: Record<string, string>): unknown {
       const config = stripeEnv(env);
       if (!config.webhookSecret) throw new Error("stripe_not_configured");
+      const signature = headers["stripe-signature"];
       if (!signature) throw new Error("stripe_missing_signature");
       const client =
         options?.client ?? createRealStripeClient(config.secretKey ?? "unused");

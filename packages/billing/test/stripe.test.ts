@@ -122,7 +122,9 @@ test("webhook: a signed checkout.session.completed normalizes", () => {
   });
   const { rawBody, signature } = signedPayload(payload);
   const provider = createStripeProvider({ env: ENV });
-  const event = provider.verifyWebhook(rawBody, signature);
+  const event = provider.verifyWebhook(rawBody, {
+    "stripe-signature": signature,
+  });
   assert.equal(provider.eventId(event), "evt_1");
   assert.deepEqual(provider.normalizeEvent(event), {
     type: "checkout_completed",
@@ -140,11 +142,14 @@ test("webhook: a signed checkout.session.completed normalizes", () => {
 test("webhook: a bad signature is rejected", () => {
   const provider = createStripeProvider({ env: ENV });
   assert.throws(
-    () => provider.verifyWebhook('{"id":"evt_1"}', "t=1,v1=deadbeef"),
+    () =>
+      provider.verifyWebhook('{"id":"evt_1"}', {
+        "stripe-signature": "t=1,v1=deadbeef",
+      }),
     /signature/i
   );
   assert.throws(
-    () => provider.verifyWebhook('{"id":"evt_1"}', undefined),
+    () => provider.verifyWebhook('{"id":"evt_1"}', {}),
     /stripe_missing_signature/
   );
 });
@@ -167,7 +172,9 @@ test("webhook: subscription.updated normalizes with the price id and period end"
   });
   const { rawBody, signature } = signedPayload(payload);
   const provider = createStripeProvider({ env: ENV });
-  const event = provider.verifyWebhook(rawBody, signature);
+  const event = provider.verifyWebhook(rawBody, {
+    "stripe-signature": signature,
+  });
   assert.equal(provider.eventId(event), "evt_2");
   assert.deepEqual(provider.normalizeEvent(event), {
     type: "subscription_updated",
@@ -200,7 +207,9 @@ test("webhook: subscription.deleted normalizes as deleted", () => {
   });
   const { rawBody, signature } = signedPayload(payload);
   const provider = createStripeProvider({ env: ENV });
-  const event = provider.verifyWebhook(rawBody, signature);
+  const event = provider.verifyWebhook(rawBody, {
+    "stripe-signature": signature,
+  });
   const normalized = provider.normalizeEvent(event);
   assert.equal(normalized?.type, "subscription_deleted");
   assert.equal(normalized?.cancelAtPeriodEnd, true);
@@ -214,6 +223,8 @@ test("webhook: unrelated event kinds are ignored", () => {
   });
   const { rawBody, signature } = signedPayload(payload);
   const provider = createStripeProvider({ env: ENV });
-  const event = provider.verifyWebhook(rawBody, signature);
+  const event = provider.verifyWebhook(rawBody, {
+    "stripe-signature": signature,
+  });
   assert.equal(provider.normalizeEvent(event), null);
 });

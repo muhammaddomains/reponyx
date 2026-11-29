@@ -1119,6 +1119,26 @@ export async function findPackageProviderPrice(
   return rows[0] ?? null;
 }
 
+/**
+ * The reverse lookup: which package does a provider's price id
+ * belong to? Webhook events name the provider's own id (a PayPal
+ * plan, a Polar product, a Freemius plan version), so the route
+ * resolves it back to the package here.
+ */
+export async function findPackageByProviderPrice(
+  client: DbClient,
+  provider: string,
+  providerPriceId: string
+): Promise<PackageProviderPriceRow | null> {
+  const rows = await client.query<PackageProviderPriceRow>(
+    `/* findPackageByProviderPrice */
+     SELECT * FROM package_provider_prices
+     WHERE provider = $1 AND provider_price_id = $2`,
+    [provider, providerPriceId]
+  );
+  return rows[0] ?? null;
+}
+
 export async function setPackageProviderPrice(
   client: DbClient,
   packageId: string,

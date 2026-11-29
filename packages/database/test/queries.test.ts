@@ -15,6 +15,7 @@ import {
   deleteLinkedProvider,
   findPackageById,
   findLinkedProviderByProviderUserId,
+  findPackageByProviderPrice,
   findPackageProviderPrice,
   findUserByEmail,
   findValidVerificationToken,
@@ -373,6 +374,19 @@ test("package provider prices round-trip", async () => {
   const found = await findPackageProviderPrice(db, "p1", "stripe");
   assert.equal(found?.provider_price_id, "price_1");
 
+  // The reverse lookup: a provider's price id back to its package
+  // (what a webhook event carries).
+  db.on("findPackageByProviderPrice", (params) => [
+    {
+      package_id: "p1",
+      provider: params[0],
+      provider_price_id: params[1],
+    },
+  ]);
+  const byPrice = await findPackageByProviderPrice(db, "paypal", "P-PLAN1");
+  assert.equal(byPrice?.package_id, "p1");
+  assert.equal(byPrice?.provider, "paypal");
+
   db.on("setPackageProviderPrice", (params) => [
     {
       package_id: params[0],
@@ -383,7 +397,7 @@ test("package provider prices round-trip", async () => {
   const saved = await setPackageProviderPrice(db, "p1", "stripe", "price_2");
   assert.equal(saved.provider_price_id, "price_2");
   assert.match(
-    db.calls[2].text,
+    db.calls[3].text,
     /ON CONFLICT \(package_id, provider\) DO UPDATE/
   );
 });

@@ -1,13 +1,13 @@
 # W6 plan — billing (Stripe first)
 
-Status: IMPLEMENTED — Stripe end-to-end (W6a), local commit pending,
-push = sync 86 (needs approval). Verified 2026-11-28: fmt clean;
-clippy `-D warnings` clean; cargo 479/479 (no Rust changes); billing
-package 17/17; database 20/20; web 53/53; desktop frontend 140/140
-(unchanged); typecheck clean; lint clean; vite + next build clean;
-i18n 269 keys 0 failures; Semgrep 0 (85 rules, 219 files); prettier
-clean except the pre-existing `DashboardLiveRefresh.tsx`.
-PayPal / Polar / Freemius checkout is the remaining W6 work (W6b).
+Status: IMPLEMENTED — Stripe end-to-end (W6a, pushed as snapshot
+`d0ffec47`, sync 86) + PayPal / Polar / Freemius checkout + webhooks
+(W6b), local commit pending. W6 complete. Verified 2026-11-28: fmt
+clean; clippy `-D warnings` clean; cargo 479/479 (no Rust changes);
+billing package 35/35; database 20/20; web 57/57; desktop frontend
+140/140 (unchanged); typecheck clean; lint clean; vite + next build
+clean; i18n 269 keys 0 failures; Semgrep 0; prettier clean except
+the pre-existing `DashboardLiveRefresh.tsx`.
 
 ## User decision (2026-11-28 ~07:45 MST)
 
@@ -141,11 +141,19 @@ a minute.
 - Docs: CHANGELOG.md + `ai/memory/PROJECT_STATUS.md`; commit; push
   offer (sync 86).
 
-## Remaining W6 work (W6b)
+## Remaining W6 work (W6b) — done
 
 PayPal, Polar and Freemius checkout + webhooks through the same
-`BillingProvider` interface (each needs its SDK, webhook
-verification and subscription-lifecycle mapping), plus Gumroad
-registration details (registered-only, no checkout — by design).
+`BillingProvider` interface, implemented 2026-11-28 (local commit
+pending). The interface grew three things the providers needed:
+`verifyWebhook` takes the request headers (PayPal's transmission
+headers, Polar's `webhook-*`, Freemius's `x-signature`),
+`normalizeEvent` may be async (Polar resolves the account from
+its own API), and `eventId` takes optional headers (Polar's
+payload carries no id). The web's checkout route is provider-
+generic and a shared `handleBillingWebhook` runs all four webhook
+routes; `resolveBillingEvent` fills the user id (Freemius email)
+and the package id (provider price id → reverse lookup) before
+applying. Gumroad stays registered-only, no checkout — by design.
 Needs the user's provider accounts + keys to test live; sandbox
 keys let the webhooks be tested end to end before going live.

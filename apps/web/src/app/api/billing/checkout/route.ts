@@ -1,10 +1,6 @@
 import { NextResponse } from "next/server";
 import { z } from "zod";
-import {
-  availableProvidersForCountry,
-  buyerCountry,
-  isProviderConfigured,
-} from "@reponyx/billing";
+import { availableProvidersForCountry, buyerCountry } from "@reponyx/billing";
 import {
   findActiveSubscriptionForUser,
   findPackageById,
@@ -14,7 +10,7 @@ import {
 } from "@reponyx/database";
 import { ApiError, errorResponse, parseJsonBody } from "@/lib/api-errors";
 import { requireSession } from "@/lib/auth";
-import { appBaseUrl, getStripeProvider } from "@/lib/billing";
+import { appBaseUrl, getBillingProvider } from "@/lib/billing";
 import { getDb } from "@/lib/db";
 
 const CheckoutBody = z.object({
@@ -28,10 +24,10 @@ const CheckoutBody = z.object({
 });
 
 /**
- * Start a checkout for a package (W6). Only Stripe sells in W6a —
- * the other providers are registered but their checkout is W6b, so
- * they are refused here with `provider_not_available`. The buyer is
- * only offered providers active for their country (plan §9).
+ * Start a checkout for a package (W6). The buyer is only offered
+ * providers active for their country (plan §9). Gumroad never
+ * sells through checkout (registered-only), so it is refused by
+ * the availability check.
  */
 export async function POST(req: Request) {
   try {
@@ -51,19 +47,10 @@ export async function POST(req: Request) {
     const providers = await listBillingProviders(client);
     const available = availableProvidersForCountry(
       providers,
-      (key) =>
-        key === "stripe"
-          ? getStripeProvider().isConfigured()
-          : isProviderConfigured(key),
+      (key) => getBillingProvider(key).isConfigured(),
       country
     );
     if (!available.includes(body.provider)) {
-      throw new ApiError("provider_not_available", 400, {
-        provider: body.provider,
-      });
-    }
-    if (body.provider !== "stripe") {
-      // Registered but no checkout yet (W6b).
       throw new ApiError("provider_not_available", 400, {
         provider: body.provider,
       });
@@ -81,7 +68,9 @@ export async function POST(req: Request) {
     }
 
     const active = await findActiveSubscriptionForUser(client, session.user.id);
-    const checkout = await getStripeProvider().createCheckoutSession({
+    const checkout = await getBillingProvider(
+      body.provider
+    ).createCheckoutSession({
       userId: session.user.id,
       userEmail: session.user.email,
       packageId: pkg.id,

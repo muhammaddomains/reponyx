@@ -154,4 +154,35 @@ test("env config: a provider is configured only when its keys exist", () => {
   assert.equal(gumroadEnv(env).configured, false);
   assert.equal(isProviderConfigured("stripe", env), true);
   assert.equal(isProviderConfigured("gumroad", env), false);
+
+  // A checkout without a verifiable webhook is not configured:
+  // the purchase could be paid for but never applied.
+  const paypalNoWebhook = {
+    PAYPAL_CLIENT_ID: "id",
+    PAYPAL_CLIENT_SECRET: "secret",
+  } as NodeJS.ProcessEnv;
+  assert.equal(paypalEnv(paypalNoWebhook).configured, false);
+  assert.equal(
+    paypalEnv({ ...paypalNoWebhook, PAYPAL_WEBHOOK_ID: "wh_1" }).configured,
+    true
+  );
+  const polarNoWebhook = {
+    POLAR_ACCESS_TOKEN: "polar_oat_x",
+  } as NodeJS.ProcessEnv;
+  assert.equal(polarEnv(polarNoWebhook).configured, false);
+  assert.equal(
+    polarEnv({ ...polarNoWebhook, POLAR_WEBHOOK_SECRET: "whsec_x" }).configured,
+    true
+  );
+  const freemiusNoPublic = {
+    FREEMIUS_PRODUCT_ID: "1",
+    FREEMIUS_API_KEY: "key",
+    FREEMIUS_SECRET_KEY: "secret",
+  } as NodeJS.ProcessEnv;
+  assert.equal(freemiusEnv(freemiusNoPublic).configured, false);
+  assert.equal(
+    freemiusEnv({ ...freemiusNoPublic, FREEMIUS_PUBLIC_KEY: "pk_x" })
+      .configured,
+    true
+  );
 });

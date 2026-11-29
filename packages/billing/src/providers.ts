@@ -61,6 +61,12 @@ export interface NormalizedBillingEvent {
   type: NormalizedBillingEventType;
   userId: string | null;
   packageId: string | null;
+  /**
+   * The buyer's email, when the event names the account by email
+   * instead of an id (Freemius — the checkout forces the buyer's
+   * email, so the route resolves it to a user id).
+   */
+  userEmail?: string | null;
   providerCustomerId: string | null;
   providerSubscriptionId: string | null;
   providerPriceId: string | null;
@@ -79,17 +85,27 @@ export interface BillingProvider {
     input: CheckoutSessionInput
   ): Promise<CheckoutSessionResult>;
   /**
-   * Verifies the webhook signature and returns the provider's event.
-   * Throws on a missing or bad signature — the caller must return 400.
+   * Verifies the webhook with the request headers and returns the
+   * provider's event. Throws on a missing or bad signature — the
+   * caller must return 400. Each provider reads the headers it
+   * needs: Stripe `stripe-signature`, PayPal `paypal-transmission-*`,
+   * Polar `webhook-*`, Freemius `x-signature`.
    */
-  verifyWebhook(rawBody: string, signature: string | undefined): unknown;
+  verifyWebhook(rawBody: string, headers: Record<string, string>): unknown;
   /**
    * Maps a verified provider event to our normalized shape, or null
-   * when the event kind is one we ignore.
+   * when the event kind is one we ignore. May be async when the
+   * provider resolves the account from its own API (Polar reads the
+   * checkout metadata for the user and package).
    */
-  normalizeEvent(event: unknown): NormalizedBillingEvent | null;
-  /** The provider's event id, for webhook idempotency. */
-  eventId(event: unknown): string;
+  normalizeEvent(
+    event: unknown
+  ): NormalizedBillingEvent | null | Promise<NormalizedBillingEvent | null>;
+  /**
+   * The provider's event id, for webhook idempotency. Polar's
+   * payload carries no id — it uses the `webhook-id` header.
+   */
+  eventId(event: unknown, headers?: Record<string, string>): string;
 }
 
 /** One row of `billing_providers` (see @reponyx/database). */
@@ -184,7 +200,8 @@ export interface ProviderEnv {
   webhookSecret: string | null;
 }
 
-function envValue(env: NodeJS.ProcessEnv, key: string): string | null {
+/** Reads one env var, or null when it is missing or empty. */
+export function envValue(env: NodeJS.ProcessEnv, key: string): string | null {
   const value = env[key];
   return value !== undefined && value !== "" ? value : null;
 }
@@ -200,38 +217,57 @@ export function stripeEnv(env: NodeJS.ProcessEnv = process.env): ProviderEnv {
   };
 }
 
-/** PayPal credentials from the env contract (plan §9). */
+/**
+ * PayPal credentials from the env contract (plan §9). Configured
+ * needs the client pair AND the webhook id — without the webhook id
+ * a purchase could be paid for but never applied.
+ */
 export function paypalEnv(env: NodeJS.ProcessEnv = process.env): ProviderEnv {
   const clientId = envValue(env, "PAYPAL_CLIENT_ID");
   const clientSecret = envValue(env, "PAYPAL_CLIENT_SECRET");
-  return {
-    configured: clientId !== null && clientSecret !== null,
-    secretKey: clientSecret,
-    webhookSecret: envValue(env, "PAYPAL_WEBHOOK_ID"),
-  };
-}
-
-/** Polar credentials from the env contract (plan §9). */
-export function polarEnv(env: NodeJS.ProcessEnv = process.env): ProviderEnv {
-  const token = envValue(env, "POLAR_ACCESS_TOKEN");
-  return {
-    configured: token !== null,
-    secretKey: token,
-    webhookSecret: envValue(env, "POLAR_WEBHOOK_SECRET"),
-  };
-}
-
-/** Freemius credentials from the env contract (plan §9). */
-export function freemiusEnv(env: NodeJS.ProcessEnv = process.env): ProviderEnv {
-  const apiKey = envValue(env, "FREEMIUS_API_KEY");
-  const secretKey = envValue(env, "FREEMIUS_SECRET_KEY");
+  const webhookId = envValue(env, "PAYPAL_WEBHOOK_ID");
   return {
     configured:
-      envValue(env, "FREEMIUS_PRODUCT_ID") !== null &&
+      clientId !== null && clientSecret !== null && webhookId !== null,
+    secretKey: clientSecret,
+    webhookSecret: webhookId,
+  };
+}
+
+/**
+ * Polar credentials from the env contract (plan §9). Configured
+ * needs the access token AND the webhook secret, for the same
+ * reason as PayPal — a checkout without a verifiable webhook
+ * leaves the purchase unapplied.
+ */
+export function polarEnv(env: NodeJS.ProcessEnv = process.env): ProviderEnv {
+  const token = envValue(env, "POLAR_ACCESS_TOKEN");
+  const webhookSecret = envValue(env, "POLAR_WEBHOOK_SECRET");
+  return {
+    configured: token !== null && webhookSecret !== null,
+    secretKey: token,
+    webhookSecret,
+  };
+}
+
+/**
+ * Freemius credentials from the env contract (plan §9). Configured
+ * needs the product id, the API key, the secret key (webhook HMAC)
+ * and the public key (sandbox checkout token).
+ */
+export function freemiusEnv(env: NodeJS.ProcessEnv = process.env): ProviderEnv {
+  const productId = envValue(env, "FREEMIUS_PRODUCT_ID");
+  const apiKey = envValue(env, "FREEMIUS_API_KEY");
+  const secretKey = envValue(env, "FREEMIUS_SECRET_KEY");
+  const publicKey = envValue(env, "FREEMIUS_PUBLIC_KEY");
+  return {
+    configured:
+      productId !== null &&
       apiKey !== null &&
-      secretKey !== null,
+      secretKey !== null &&
+      publicKey !== null,
     secretKey,
-    webhookSecret: envValue(env, "FREEMIUS_PUBLIC_KEY"),
+    webhookSecret: secretKey,
   };
 }
 

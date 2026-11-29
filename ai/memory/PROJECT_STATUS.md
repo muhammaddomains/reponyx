@@ -3375,7 +3375,7 @@ itself.
   server-side (GitHub generates PKCS#1 `.pem` files — every
   user would hit this) instead of requiring PKCS#8.
 
-## W6a — billing, Stripe end-to-end (implemented 2026-11-28, local only, not pushed yet)
+## W6a — billing, Stripe end-to-end (implemented 2026-11-28, pushed as snapshot `d0ffec47`, sync 86, 2026-11-28 ~08:45 MST)
 
 User order (2026-11-28 ~07:45 MST): "phir w6" — the plan §9 timing
 approval. The business-side prerequisites (provider accounts, tax
@@ -3420,11 +3420,68 @@ price ID per package before anything can be sold.
   vite + next build clean; i18n 269 keys, 0 failures; Semgrep 0
   (85 rules, 219 files); prettier clean except the pre-existing
   `DashboardLiveRefresh.tsx` (unchanged from W4-full, left alone).
-- **Not pushed yet (needs approval). Remaining W6 work (W6b):**
-  PayPal, Polar and Freemius checkout + webhooks through the same
-  `BillingProvider` interface. Needs the user's provider accounts +
-  keys to test live; sandbox keys let the webhooks be tested end to
-  end before going live.
+- **Pushed as snapshot `d0ffec47`, sync 86, 2026-11-28 ~08:45 MST;
+  deploy+CI check cron `sync86-deploy-ci-check` fires ~09:05 MST.
+  Migration 0006 still to be applied to the live DB (needs
+  DATABASE_URL pasted again).**
+
+## W6b — billing, PayPal / Polar / Freemius checkout + webhooks (implemented 2026-11-28, local only, not pushed yet)
+
+- **Interface changes:** `verifyWebhook` takes the request headers
+  (Stripe `stripe-signature`, PayPal `paypal-transmission-*`, Polar
+  `webhook-*`, Freemius `x-signature`); `normalizeEvent` may be
+  async (Polar resolves the account from its own API); `eventId`
+  takes optional headers (Polar's payload has no id — the
+  `webhook-id` header is it); `NormalizedBillingEvent` gains
+  optional `userEmail` (Freemius names the account by email).
+  Configured now means the whole loop works (checkout + verifiable
+  webhook): PayPal needs the webhook id, Polar the webhook secret,
+  Freemius the public key.
+- **PayPal (`@paypal/paypal-server-sdk` 2.5.0):** Subscriptions API
+  (`createSubscription`, plan id + `custom_id` = user id; approval
+  URL from the HATEOAS `approve` link). Webhook verification is an
+  API call (certificate signing): OAuth2 token, then
+  `verify-webhook-signature` — `SUCCESS` only. Events: ACTIVATED
+  → active, CANCELLED/EXPIRED → cancelled, SUSPENDED → cancelled,
+  UPDATED by the subscription's own status, CREATED ignored.
+- **Polar (`@polar-sh/sdk` 1.3.3, API version `2027-01`):** hosted
+  checkout (`products: [productId]`, `external_customer_id` = user
+  id, metadata `{userId, packageId}`). Webhook via `validateEvent`
+  (Standard Webhooks, offline HMAC, 5-minute tolerance). Events:
+  active → active, canceled at period end → active to period end,
+  immediate cancel / revoked → cancelled, updated by status
+  (past_due leaves the state alone), created ignored. The account
+  resolves from the creating checkout's metadata, falling back to
+  the customer's external id.
+- **Freemius (no SDK — official is 0.5.0 pre-1.0):** hosted checkout
+  URL with the plan id from `FREEMIUS_PLAN_MAP` and the buyer's
+  email forced (`readonly_user`); sandbox adds the md5 token.
+  Webhook: hex HMAC-SHA256 over the raw body vs `x-signature`.
+  Events: subscription.created → active, cancelled → cancelled
+  (expiry = license expiration), license.created (one-time) →
+  active to license expiry, license expired/cancelled →
+  cancelled, renewal failures ignored. Buyer by email, plan by
+  the inverted map — both resolve in the route.
+- **Web:** checkout route is provider-generic (Stripe-only gate
+  gone); a shared `handleBillingWebhook` runs all four webhook
+  routes (verify → record → normalize → resolve → apply). New
+  `resolveBillingEvent` (email → user id, provider price id →
+  package id via the new reverse lookup
+  `findPackageByProviderPrice`). New routes: `/api/billing/webhook/
+  paypal`, `/polar`, `/freemius`.
+- **Verified:** fmt clean; clippy `-D warnings` clean; cargo test
+  (excl. desktop) 479/479 (no Rust changes); billing 35/35 (was
+  17, +18); database 20/20; web 57/57 (was 53, +4: PayPal checkout
+  URL, PayPal webhook apply + plan resolution + replay, Polar
+  webhook apply + header event id + replay, Freemius webhook with
+  the real HMAC verify + email/plan-version resolution + replay);
+  desktop frontend 140/140 (unchanged); typecheck clean; lint
+  clean; vite + next build clean; i18n 269 keys, 0 failures;
+  Semgrep 0; prettier clean except the pre-existing
+  `DashboardLiveRefresh.tsx` (left alone).
+- **Not pushed yet (needs approval). Remaining W6 work:** none —
+  W6 is complete. Live testing still needs the user's provider
+  accounts + keys (sandbox first). W7 is next.
 
 ## W5 — packages + limits + admin dashboard + TOTP enrollment (implemented 2026-11-28, pushed as snapshot `5706323e`, sync 84, 2026-11-28 ~07:59 MST)
 
